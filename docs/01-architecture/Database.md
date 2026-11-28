@@ -10,13 +10,13 @@ Development uses **Supabase** (managed PostgreSQL). Any Postgres 14+ provider wo
 
 ## Connection strings
 
-Configure in `server/.env` (gitignored):
+Configure in `server/.env` (laptop) or host `.env` (Compose / EC2). Both are gitignored.
 
 ```env
 # Runtime — transaction pooler (port 6543)
 DATABASE_URL="postgresql://postgres.[project-ref]:[PASSWORD]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true"
 
-# Migrations — direct connection (port 5432)
+# Migrations — direct / session connection (port 5432)
 DIRECT_URL="postgresql://postgres.[project-ref]:[PASSWORD]@aws-0-[region].pooler.supabase.com:5432/postgres"
 ```
 
@@ -25,9 +25,21 @@ Copy both from **Supabase → Project Settings → Database → Connect**.
 | Variable | Consumer | Notes |
 |----------|----------|-------|
 | `DATABASE_URL` | `src/db/prisma.ts` (API + worker) | Use pooler port **6543** with `?pgbouncer=true` |
-| `DIRECT_URL` | `prisma.config.ts` (migrations only) | Use direct port **5432**; pooler cannot take advisory locks |
+| `DIRECT_URL` | `prisma.config.ts` (migrations only) | Use port **5432**; transaction pooler cannot take advisory locks |
 
 URL-encode special characters in passwords, or paste pre-built strings from the Supabase dashboard.
+
+### Production Compose — verified TLS
+
+On EC2, append verified-TLS params and mount the Supabase Project CA (see [deploy/certs/README.md](../../deploy/certs/README.md) and root [`.env.example`](../../.env.example)):
+
+```env
+DATABASE_URL="...&sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt"
+DIRECT_URL="...&sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt"
+SUPABASE_CA_HOST_PATH=/etc/lol-ledger/certs/supabase-ca.crt
+```
+
+When `NODE_ENV=production`, `src/db/pgTls.ts` fails closed unless `sslmode=verify-full` is set and `sslrootcert` is readable. Do not use `rejectUnauthorized: false` or `sslmode=disable`.
 
 ## Schema ownership
 
