@@ -2,13 +2,17 @@
 
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client.js';
+import { assertProductionDatabaseTls } from './pgTls.js';
 
-
-const connectionString  = process.env.DATABASE_URL
+const connectionString = process.env.DATABASE_URL;
 
 if (!connectionString) {
-    throw new Error('DATABASE_URL is not defined');
+  throw new Error('DATABASE_URL is not defined');
 }
+
+// Production: require sslmode=verify-full + readable sslrootcert in DATABASE_URL.
+// Do not pass a separate ssl:{} object — pg overwrites it when URL ssl params exist.
+assertProductionDatabaseTls(connectionString);
 
 const adapter = new PrismaPg({ connectionString });
 
