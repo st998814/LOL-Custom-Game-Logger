@@ -29,9 +29,10 @@ services:
     build:
       context: ./server
     image: lol-ledger-server:local
-    command: ["npx", "prisma", "migrate", "deploy"]
+    command: ["npm", "run", "migrate:deploy"]
     restart: "no"
     environment:
+      NODE_ENV: production
       # Prisma 7 reads DIRECT_URL via prisma.config.ts — not needed on api/worker.
       DIRECT_URL: ${DIRECT_URL}
       NODE_EXTRA_CA_CERTS: /run/certs/supabase-ca.crt
