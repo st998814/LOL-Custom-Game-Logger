@@ -39,7 +39,7 @@ DIRECT_URL="...&sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt"
 SUPABASE_CA_HOST_PATH=/etc/lol-ledger/certs/supabase-ca.crt
 ```
 
-When `NODE_ENV=production`, `src/db/pgTls.ts` fails closed unless `sslmode=verify-full` is set and `sslrootcert` is readable. Do not use `rejectUnauthorized: false` or `sslmode=disable`.
+When `NODE_ENV=production`, `src/db/pgTls.ts` fails closed unless `sslmode=verify-full` is set and `sslrootcert` is a readable regular file. Migrations run `src/db/migratePreflight.ts` (`npm run migrate:deploy`) to enforce the same policy on `DIRECT_URL` before `prisma migrate deploy`. Keep the URL-only TLS configuration for `PrismaPg` (`sslrootcert` + `sslmode=verify-full` govern `pg` verification; `NODE_EXTRA_CA_CERTS` extends Node/Prisma CLI trust without enforcing `verify-full` on its own). Do not use `rejectUnauthorized: false` or `sslmode=disable`.
 
 ## Schema ownership
 

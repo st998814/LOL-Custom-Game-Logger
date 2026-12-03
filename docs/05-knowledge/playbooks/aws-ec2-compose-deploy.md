@@ -105,10 +105,14 @@ docker compose --profile migrate config 2>/dev/null \
   | grep -E 'NODE_EXTRA_CA_CERTS|/run/certs/supabase-ca|sslmode'
 
 # Inside a running api container: CA file readable (after up)
-docker compose exec api test -r /run/certs/supabase-ca.crt && echo 'container CA: OK'
+docker compose exec api test -f /run/certs/supabase-ca.crt && docker compose exec api test -r /run/certs/supabase-ca.crt && echo 'container CA: OK'
+
+# Non-destructive migration TLS + Prisma CLI connectivity check (before B7)
+docker compose --profile migrate run --rm migrate sh -lc \
+  "npm run migrate:preflight && npx prisma migrate status"
 ```
 
-Live `SELECT 1` via Prisma against production Supabase is a Workstream B checkpoint — record it separately; do not treat unit tests as proof.
+Live `SELECT 1` via Prisma and the non-destructive `prisma migrate status` check against production Supabase are Workstream B acceptance gates before B7 — record them separately; do not treat unit tests as proof. Note that `sslrootcert` + `sslmode=verify-full` in the URL enforce PostgreSQL TLS verification, while `NODE_EXTRA_CA_CERTS` only extends Node/Prisma CLI CA trust and does not enforce `verify-full` on its own.
 
 ## Update / restart
 

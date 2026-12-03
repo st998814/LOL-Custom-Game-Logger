@@ -47,10 +47,21 @@ If the URL already has `?pgbouncer=true`, use `&sslmode=...`. Prefer editing wit
 
 | Host | Container (api / worker / migrate) |
 |------|-------------------------------------|
-| `$SUPABASE_CA_HOST_PATH` | `/run/certs/supabase-ca.crt` (read-only) |
-| — | `NODE_EXTRA_CA_CERTS=/run/certs/supabase-ca.crt` (helps Prisma CLI migrate) |
+| `$SUPABASE_CA_HOST_PATH` | `/run/certs/supabase-ca.crt` (long-syntax bind, `read_only: true`, `create_host_path: false`) |
+| — | `NODE_EXTRA_CA_CERTS=/run/certs/supabase-ca.crt` |
 
 `bot` and `caddy` do **not** mount the CA and must not receive DB URLs.
+
+### `sslrootcert` vs `NODE_EXTRA_CA_CERTS`
+
+- **`sslrootcert` + `sslmode=verify-full` (connection URL):** Authoritative for `pg` / `@prisma/adapter-pg` (`PrismaPg` uses URL-only TLS config — do not mix with a separate `ssl: {}` object) and PostgreSQL libpq-style URL parsing. Enforces both CA chain trust and hostname verification.
+- **`NODE_EXTRA_CA_CERTS` (environment variable):** Extends Node.js's built-in TLS trust store for Node processes and Prisma CLI subprocesses. It does **not** enforce `sslmode=verify-full` on its own.
+- **Prisma CLI migration compatibility:** The `migrate` service runs `npm run migrate:deploy` (`server/src/db/migratePreflight.ts` before `prisma migrate deploy`) so `DIRECT_URL` and the regular-file CA are validated fail-closed before Prisma CLI connects. On EC2 before B7, verify non-destructive Prisma CLI compatibility with:
+
+```bash
+docker compose --profile migrate run --rm migrate sh -lc \
+  "npm run migrate:preflight && npx prisma migrate status"
+```
 
 ## Safe validation (no secret echo)
 
