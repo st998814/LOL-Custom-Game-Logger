@@ -55,8 +55,9 @@ If the URL already has `?pgbouncer=true`, use `&sslmode=...`. Prefer editing wit
 ## Safe validation (no secret echo)
 
 ```bash
-# File present on host
-test -r "${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}" && echo 'CA: readable'
+# Operator preflight: verify CA is a readable regular file (do not rely solely on Compose)
+CA_PATH="${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}"
+test -f "$CA_PATH" && test -r "$CA_PATH" && echo "CA: readable regular file ($CA_PATH)"
 
 # Compose resolves without dumping passwords
 docker compose --profile migrate config --quiet && echo 'compose: OK'

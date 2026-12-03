@@ -41,17 +41,24 @@ Expect: `Valid configuration`.
 
 1. Copy [`.env.example`](../.env.example) → `.env` on the host and fill real values (gitignored).
 2. Install the Supabase Project CA and set `SUPABASE_CA_HOST_PATH` — see [certs/README.md](./certs/README.md).
-3. Ensure `DATABASE_URL` and `DIRECT_URL` include `sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt`.
-4. Confirm least-privilege: bot/caddy never receive `DATABASE_URL` / `DIRECT_URL` or the CA mount; `DIRECT_URL` is migrate-only.
-5. Apply schema **once** (or after new migrations), not on every worker restart:
+3. Run the operator CA preflight to verify the host CA is a readable regular file (do not rely solely on Compose to detect a missing certificate):
+
+```bash
+CA_PATH="${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}"
+test -f "$CA_PATH" && test -r "$CA_PATH" && echo "CA preflight: OK ($CA_PATH)"
+```
+
+4. Ensure `DATABASE_URL` and `DIRECT_URL` include `sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt`.
+5. Confirm least-privilege: bot/caddy never receive `DATABASE_URL` / `DIRECT_URL` or the CA mount; `DIRECT_URL` is migrate-only.
+6. Apply schema **once** (or after new migrations), not on every worker restart:
 
 ```bash
 docker compose --profile migrate run --rm migrate
 ```
 
-This runs `npx prisma migrate deploy` in the Server image with `DIRECT_URL` only (Prisma 7 `prisma.config.ts`). The migrate service mounts the same CA and sets `NODE_EXTRA_CA_CERTS`.
+This runs the migration TLS preflight (`npm run migrate:deploy`) and `prisma migrate deploy` in the Server image with `DIRECT_URL` only (Prisma 7 `prisma.config.ts`). The migrate service mounts the same CA (`read_only: true`, `create_host_path: false`) and sets `NODE_EXTRA_CA_CERTS`.
 
-6. Then start the long-running stack:
+7. Then start the long-running stack:
 
 ```bash
 docker compose up -d --build

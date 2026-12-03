@@ -37,7 +37,12 @@ services:
       DIRECT_URL: ${DIRECT_URL}
       NODE_EXTRA_CA_CERTS: /run/certs/supabase-ca.crt
     volumes:
-      - ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}:/run/certs/supabase-ca.crt:ro
+      - type: bind
+        source: ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}
+        target: /run/certs/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - ledger
 
@@ -70,7 +75,12 @@ services:
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       NODE_EXTRA_CA_CERTS: /run/certs/supabase-ca.crt
     volumes:
-      - ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}:/run/certs/supabase-ca.crt:ro
+      - type: bind
+        source: ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}
+        target: /run/certs/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     # Internal only — Caddy reaches api:7871 on the Docker network.
     expose:
       - "7871"
@@ -105,7 +115,12 @@ services:
       NODE_EXTRA_CA_CERTS: /run/certs/supabase-ca.crt
       # Worker uses Postgres RawEvent queue only — no REDIS_URL.
     volumes:
-      - ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}:/run/certs/supabase-ca.crt:ro
+      - type: bind
+        source: ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}
+        target: /run/certs/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       api:
         condition: service_healthy

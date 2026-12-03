@@ -80,8 +80,9 @@ Tag releases with a version or git SHA when promoting (e.g. `lol-ledger-server:2
 
 ```bash
 cp .env.example .env   # fill real secrets + SSL query params (editor; do not echo URLs)
-# Install CA: see deploy/certs/README.md → /etc/lol-ledger/certs/supabase-ca.crt
-test -r "${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}"
+# Operator preflight: verify CA is a readable regular file (do not rely solely on Compose)
+CA_PATH="${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}"
+test -f "$CA_PATH" && test -r "$CA_PATH" && echo "CA preflight: OK"
 docker compose --profile migrate config --quiet   # prefer --quiet; config dumps secrets
 
 # One-shot schema apply (not on every worker restart); uses DIRECT_URL + CA mount
