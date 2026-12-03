@@ -46,19 +46,21 @@ Ephemeral Redis (v1): pending Telegram link tokens (TTL 600s) may be lost on Red
 3. DNS A/AAAA → instance public IP (or Elastic IP if used carefully).
 4. Install Docker Engine + Compose plugin on the instance.
 5. Clone repo (or sync release tag); create host `.env` from [`.env.example`](../../../.env.example).
+6. Install Supabase Project CA and wire verified TLS — [deploy/certs/README.md](../../../deploy/certs/README.md).
 
 ## Secrets provisioning
 
 | Variable | Who |
 |----------|-----|
-| `DATABASE_URL` | `api`, `worker` |
-| `DIRECT_URL` | **migrate profile only** |
+| `DATABASE_URL` | `api`, `worker` (must include `sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt`) |
+| `DIRECT_URL` | **migrate profile only** (same TLS query params) |
+| `SUPABASE_CA_HOST_PATH` | Host path bind-mounted into `api` / `worker` / `migrate` only (default `/etc/lol-ledger/certs/supabase-ca.crt`) |
 | `REDIS_URL` | Compose sets `redis://redis:6379` for `api` |
 | `AGENT_API_KEY`, `ADMIN_API_TOKEN` | `api` (required when `NODE_ENV=production`) |
 | `TG_BOT_API_TOKEN` | `bot` only |
 | `DOMAIN` | `caddy` |
 
-Never commit `.env`. Bot and Caddy must not receive database URLs. Details: [deploy/README.md](../../../deploy/README.md).
+Never commit `.env`. Bot and Caddy must not receive database URLs or the CA mount. Details: [deploy/README.md](../../../deploy/README.md).
 
 Capture agent (laptop dogfood against public HTTPS) needs the same `AGENT_API_KEY` as `X-Agent-Key` and `API_BASE_URL=https://<DOMAIN>/api/`.
 
@@ -77,18 +79,40 @@ Tag releases with a version or git SHA when promoting (e.g. `lol-ledger-server:2
 ## Initial deploy
 
 ```bash
-cp .env.example .env   # fill real secrets
-docker compose config  # sanity-check
+cp .env.example .env   # fill real secrets + SSL query params (editor; do not echo URLs)
+# Operator preflight: verify CA is a readable regular file (do not rely solely on Compose)
+CA_PATH="${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}"
+test -f "$CA_PATH" && test -r "$CA_PATH" && echo "CA preflight: OK"
+docker compose --profile migrate config --quiet   # prefer --quiet; config dumps secrets
 
-# One-shot schema apply (not on every worker restart)
+# One-shot schema apply (not on every worker restart); uses DIRECT_URL + CA mount
 docker compose --profile migrate run --rm migrate
 
 docker compose up -d --build
 docker compose ps
 curl -fsS https://<DOMAIN>/healthz
+curl -fsS https://<DOMAIN>/readyz
 ```
 
 Validate Caddy before first TLS issuance: [deploy/README.md](../../../deploy/README.md).
+
+### Verify Postgres TLS wiring (safe)
+
+```bash
+# Mount + NODE_EXTRA_CA_CERTS present (redact passwords)
+docker compose --profile migrate config 2>/dev/null \
+  | sed -E 's#(postgresql://)[^@]+@#\1REDACTED@#g' \
+  | grep -E 'NODE_EXTRA_CA_CERTS|/run/certs/supabase-ca|sslmode'
+
+# Inside a running api container: CA file readable (after up)
+docker compose exec api test -f /run/certs/supabase-ca.crt && docker compose exec api test -r /run/certs/supabase-ca.crt && echo 'container CA: OK'
+
+# Non-destructive migration TLS + Prisma CLI connectivity check (before B7)
+docker compose --profile migrate run --rm migrate sh -lc \
+  "npm run migrate:preflight && npx prisma migrate status"
+```
+
+Live `SELECT 1` via Prisma and the non-destructive `prisma migrate status` check against production Supabase are Workstream B acceptance gates before B7 — record them separately; do not treat unit tests as proof. Note that `sslrootcert` + `sslmode=verify-full` in the URL enforce PostgreSQL TLS verification, while `NODE_EXTRA_CA_CERTS` only extends Node/Prisma CLI CA trust and does not enforce `verify-full` on its own.
 
 ## Update / restart
 
@@ -152,12 +176,16 @@ Caddy certs persist in volume `caddy_data`. Redis is ephemeral — in-flight lin
 | Symptom | Check |
 |---------|-------|
 | API exits immediately in production | `AGENT_API_KEY` / `ADMIN_API_TOKEN` set? Fail-closed boot |
+| API/worker exit mentioning `sslmode` / `sslrootcert` | Append verified-TLS query params; mount CA — [deploy/certs/README.md](../../../deploy/certs/README.md) |
+| `sslrootcert is missing or unreadable` | Host file at `SUPABASE_CA_HOST_PATH`; container path `/run/certs/supabase-ca.crt` |
+| Certificate verify failed / hostname mismatch | Fresh Project CA from Supabase; `sslmode=verify-full` (not `require`) |
+| Migrate fails TLS while API works | `DIRECT_URL` needs the same SSL params; migrate has CA mount + `NODE_EXTRA_CA_CERTS` |
 | `401 UNAUTHORIZED` from capture agent | `X-Agent-Key` matches `AGENT_API_KEY`; `API_BASE_URL` has trailing `/api/` |
 | Bot cannot reach API | Bot `API_BASE_URL=http://api:7871/api/`; both on `ledger` network |
 | `/api/stats` 404 via public HTTPS | Expected — Caddy deny; bot must use internal API |
 | Linking tokens vanish after Redis restart | Expected for ephemeral Redis v1 |
 | `/readyz` 503, `/healthz` 200 | DB or Redis blip; do not panic-restart on readiness alone |
-| TLS fails | DNS → instance; ports 80/443 open; `DOMAIN` matches cert name |
+| Public HTTPS / Caddy TLS fails | DNS → instance; ports 80/443 open; `DOMAIN` matches cert name |
 
 ## Workstream B acceptance (not claimed by Workstream A)
 

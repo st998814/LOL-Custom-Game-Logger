@@ -12,7 +12,9 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "tsx ./src/index.ts",
     "dev": "tsx watch ./src/index.ts",
-    "worker": "tsx ./src/worker.ts"
+    "worker": "tsx ./src/worker.ts",
+    "migrate:preflight": "tsx ./src/db/migratePreflight.ts",
+    "migrate:deploy": "tsx ./src/db/migratePreflight.ts && prisma migrate deploy"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.3.0",

@@ -8,11 +8,20 @@
 #
 # Usage:
 #   cp .env.example .env   # fill secrets — see least-privilege map in .env.example
+#   # Install Supabase Project CA on the host (see deploy/certs/README.md), then:
 #   docker compose --profile migrate run --rm migrate   # one-shot, not on worker restart
 #   docker compose up -d --build
 #
 # Secret split: bot/caddy never get DATABASE_URL or DIRECT_URL.
 # DIRECT_URL is only passed to the migrate profile service.
+#
+# Supabase Postgres TLS (verified):
+# - Host CA path: SUPABASE_CA_HOST_PATH (default /etc/lol-ledger/certs/supabase-ca.crt)
+# - Container path (fixed): /run/certs/supabase-ca.crt (read-only bind on api/worker/migrate)
+# - DATABASE_URL / DIRECT_URL must include:
+#     sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt
+# - Production API/worker fail closed if those params / CA file are missing.
+# - Rotate CA: replace host file, recreate api/worker/migrate (no app rebuild).
 
 services:
   migrate:
@@ -20,13 +29,23 @@ services:
     build:
       context: ./server
     image: lol-ledger-server:local
-    command: ["npx", "prisma", "migrate", "deploy"]
+    command: ["npm", "run", "migrate:deploy"]
     restart: "no"
     environment:
+      NODE_ENV: production
       # Prisma 7 reads DIRECT_URL via prisma.config.ts — not needed on api/worker.
       DIRECT_URL: ${DIRECT_URL}
+      NODE_EXTRA_CA_CERTS: /run/certs/supabase-ca.crt
+    volumes:
+      - type: bind
+        source: ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}
+        target: /run/certs/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - ledger
+
   redis:
     image: redis:7.2.5-alpine
     restart: unless-stopped
@@ -54,6 +73,14 @@ services:
       AGENT_API_KEY: ${AGENT_API_KEY}
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      NODE_EXTRA_CA_CERTS: /run/certs/supabase-ca.crt
+    volumes:
+      - type: bind
+        source: ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}
+        target: /run/certs/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     # Internal only — Caddy reaches api:7871 on the Docker network.
     expose:
       - "7871"
@@ -85,7 +112,15 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
+      NODE_EXTRA_CA_CERTS: /run/certs/supabase-ca.crt
       # Worker uses Postgres RawEvent queue only — no REDIS_URL.
+    volumes:
+      - type: bind
+        source: ${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}
+        target: /run/certs/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       api:
         condition: service_healthy
@@ -101,7 +136,7 @@ services:
     environment:
       TG_BOT_API_TOKEN: ${TG_BOT_API_TOKEN}
       API_BASE_URL: http://api:7871/api/
-      # Bot never receives DATABASE_URL / DIRECT_URL / Redis credentials.
+      # Bot never receives DATABASE_URL / DIRECT_URL / Redis credentials / CA mount.
     depends_on:
       api:
         condition: service_healthy

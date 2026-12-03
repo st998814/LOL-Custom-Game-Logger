@@ -40,29 +40,45 @@ Expect: `Valid configuration`.
 ## Secrets & one-shot migrations
 
 1. Copy [`.env.example`](../.env.example) → `.env` on the host and fill real values (gitignored).
-2. Confirm least-privilege: bot/caddy never receive `DATABASE_URL` / `DIRECT_URL`; `DIRECT_URL` is migrate-only.
-3. Apply schema **once** (or after new migrations), not on every worker restart:
+2. Install the Supabase Project CA and set `SUPABASE_CA_HOST_PATH` — see [certs/README.md](./certs/README.md).
+3. Run the operator CA preflight to verify the host CA is a readable regular file (do not rely solely on Compose to detect a missing certificate):
+
+```bash
+CA_PATH="${SUPABASE_CA_HOST_PATH:-/etc/lol-ledger/certs/supabase-ca.crt}"
+test -f "$CA_PATH" && test -r "$CA_PATH" && echo "CA preflight: OK ($CA_PATH)"
+```
+
+4. Ensure `DATABASE_URL` and `DIRECT_URL` include `sslmode=verify-full&sslrootcert=/run/certs/supabase-ca.crt`.
+5. Confirm least-privilege: bot/caddy never receive `DATABASE_URL` / `DIRECT_URL` or the CA mount; `DIRECT_URL` is migrate-only.
+6. Apply schema **once** (or after new migrations), not on every worker restart:
 
 ```bash
 docker compose --profile migrate run --rm migrate
 ```
 
-This runs `npx prisma migrate deploy` in the Server image with `DIRECT_URL` only (Prisma 7 `prisma.config.ts`).
+This runs the migration TLS preflight (`npm run migrate:deploy`) and `prisma migrate deploy` in the Server image with `DIRECT_URL` only (Prisma 7 `prisma.config.ts`). The migrate service mounts the same CA (`read_only: true`, `create_host_path: false`) and sets `NODE_EXTRA_CA_CERTS`.
 
-4. Then start the long-running stack:
+7. Then start the long-running stack:
 
 ```bash
 docker compose up -d --build
 ```
 
-Inspect which env each service receives:
+### Safe config checks (do not print passwords)
 
 ```bash
-docker compose config \
-  | sed -n '/^  api:/,/^  [a-z]/p' | head -40
+docker compose --profile migrate config --quiet
+
+# Redacted peek at TLS wiring only
+docker compose --profile migrate config 2>/dev/null \
+  | sed -E 's#(postgresql://)[^@]+@#\1REDACTED@#g' \
+  | grep -E 'NODE_EXTRA_CA_CERTS|/run/certs/supabase-ca|sslmode|^  (api|worker|migrate|bot):'
 ```
+
+Prefer `--quiet` over dumping full `docker compose config` when `.env` holds real credentials.
 
 ## Local notes
 
 - `DOMAIN=localhost` uses Caddy’s local/automatic HTTPS behaviour; for a real public host, set DNS A/AAAA to the EC2 instance first (Workstream B).
 - Certificate state persists in the Compose volume `caddy_data`.
+- Postgres TLS CA lifecycle (install / rotate / troubleshoot): [certs/README.md](./certs/README.md).
